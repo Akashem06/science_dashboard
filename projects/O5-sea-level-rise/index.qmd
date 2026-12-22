@@ -1,0 +1,363 @@
+---
+title: "Measure sea-level rise yourself"
+subtitle: "San Francisco's tide gauge has run since 1854. Fitting a line through it is easy. Getting an honest error bar on that line, and seeing why the answer differs so much from coast to coast, is the actual work."
+date: November 29, 2026
+categories: [ocean, time-series, trends]
+---
+
+:::: {.project-meta}
+::: {.meta-item}
+[Field]{.meta-label}
+Ocean and Climate
+:::
+
+::: {.meta-item}
+[Technique]{.meta-label}
+Trends with correlated noise (AR(1) least squares)
+:::
+
+::: {.meta-item}
+[Data]{.meta-label}
+NOAA CO-OPS monthly means, 143 US tide gauges
+:::
+
+::: {.meta-item}
+[Modules]{.meta-label}
+`lib.io`, `lib.timeseries`
+:::
+::::
+
+## Sea level at your station
+
+Pick any of NOAA's long-record US gauges and a year. The chart shows the station's yearly mean sea level, the trend fitted here, and where that straight line lands in the year you pick. [How it works](#how-the-picker-works).
+
+```{python}
+#| label: all-stations
+#| code-fold: true
+#| code-summary: "Code: set up the page and fit a trend at every NOAA station"
+import sys
+from pathlib import Path
+
+# Quarto runs this page from projects/O5-sea-level-rise/, two folders below the repo root
+# Adding the repo root to the import path lets us import the shared lib/ package
+sys.path.insert(0, str(Path.cwd().resolve().parents[1]))
+
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from lib.io import load_coops_monthly, load_noaa_trends
+from lib.timeseries import decompose, trend
+from lib import plotstyle
+
+# Design system chart style. C holds the ink / soft colours for reference lines
+C = plotstyle.use()
+
+# NOAA's published trend for every station: rate, error, AR(1) coefficient and the window they used
+noaa = load_noaa_trends()
+
+def months_between(a, b):
+    """Calendar months from a to b, both ends counted"""
+    return (b.year - a.year) * 12 + b.month - a.month + 1
+
+stations, fits, skipped = [], {}, []
+for sid, n in noaa.iterrows():
+    # A few stations have no monthly means the API will serve, so they are skipped and counted
+    try:
+        record = load_coops_monthly(sid)
+    except Exception:
+        skipped.append(n["name"])
+        continue
+
+    # Same window as NOAA, so the two answers are comparable
+    window = record["msl"][n.start:n.end]
+
+    # Remove the average seasonal cycle, then fit a line with AR(1) noise
+    anomaly = decompose(window)["anomaly"]
+    fit = trend(anomaly)
+    fits[sid] = (anomaly, fit)
+
+    # Yearly means of the whole record (Seasons removed), measured from the trend line's 2000 level
+    # Each gauge has its own zero, so this puts every station on the same footing
+    # Years with fewer than 6 months of data are left out
+    full = decompose(record["msl"])["anomaly"] - fit["predict"]([2000.0])[0]
+    yearly = full.groupby(full.index.year).agg(["mean", "count"])
+    yearly = yearly[yearly["count"] >= 6]
+
+    stations.append({
+        "id": sid, "name": n["name"],
+        "rate": fit["rate"] * 1000, "se": fit["rate_se"] * 1000, "phi": fit["phi"],
+        "noaa_rate": n.trend, "noaa_err": n.trend_error, "noaa_phi": n.phi,
+        "start": n.start.year, "end": n.end.year,
+        "coverage": len(anomaly) / months_between(n.start, n.end),
+        "years": yearly.index.tolist(), "level": (yearly["mean"] * 1000).round(1).tolist(),
+    })
+
+# Hand every station's yearly levels and fitted trend to the browser-side (Observable JS) cells
+ojs_define(stations=stations)
+summary = pd.DataFrame(stations).set_index("id")
+```
+
+```{ojs}
+//| code-fold: true
+//| code-summary: "Code: the station picker (Runs in your browser)"
+// Station list sorted by name, San Francisco selected first
+viewof st = Inputs.select(stations.slice().sort((a, b) => a.name.localeCompare(b.name)),
+  {label: "Station", format: s => s.name, value: stations.find(s => s.id === "9414290")})
+viewof year = Inputs.range([2030, 2150], {label: "Project to", step: 5, value: 2050})
+```
+
+```{ojs}
+//| code-fold: true
+//| code-summary: "Code: plot the record and the trend"
+// The trend line from the first year of data out to the chosen year, in mm relative to its own 2000 level
+// The band is the 95% range of the slope alone, so it widens with distance from 2000
+line = d3.range(st.years[0], year + 1).map(y => ({
+  year: y, level: st.rate * (y - 2000),
+  lo: (st.rate - 1.96 * st.se) * (y - 2000), hi: (st.rate + 1.96 * st.se) * (y - 2000)
+}))
+Plot.plot({
+  width: 900, height: 320,
+  x: {label: "year", tickFormat: "d"},
+  y: {label: "mm relative to the trend's 2000 level", grid: true},
+  marks: [
+    Plot.areaY(line, {x: "year", y1: "lo", y2: "hi", fill: "#ff7f0e", fillOpacity: 0.15}),
+    Plot.line(st.years.map((y, i) => ({year: y, level: st.level[i]})), {x: "year", y: "level", stroke: "#1f77b4", strokeWidth: 1}),
+    Plot.line(line, {x: "year", y: "level", stroke: "#ff7f0e", strokeWidth: 2}),
+    Plot.dot([line[line.length - 1]], {x: "year", y: "level", fill: "#ff7f0e", r: 4}),
+    Plot.ruleY([0], {strokeOpacity: 0.3})
+  ]
+})
+```
+
+```{ojs}
+//| code-fold: true
+//| code-summary: "Code: the numbers under the chart"
+md`**${st.name}**: ${st.rate.toFixed(2)} ± ${(1.96 * st.se).toFixed(2)} mm/yr (95%) over ${st.start} to ${st.end}. NOAA: ${st.noaa_rate.toFixed(2)} mm/yr.
+On that line, ${year} sits **${Math.abs(st.rate * (year - 2000) / 10).toFixed(0)} cm** ${st.rate >= 0 ? "above" : "below"} the 2000 level, give or take ${(1.96 * st.se * (year - 2000) / 10).toFixed(0)} cm.
+${st.coverage < 0.9 ? `Only ${(100 * st.coverage).toFixed(0)}% of months in this window have gauge data, so the fit may differ from NOAA's.` : ""}
+A straight line ignores acceleration, so treat far-off years as a floor, not a forecast.`
+```
+
+## Vocabulary
+
+| Term | Meaning |
+|------|---------|
+| **Relative sea level** | Water height measured against the land the gauge is bolted to. It rises if the ocean rises or the land sinks. |
+| **MSL (mean sea level)** | The average water level over a period, here each calendar month. Averaging a month removes the tides. |
+| **Anomaly** | A month's level minus the average for that calendar month, so the seasonal cycle is gone. |
+| **Trend, rate** | The slope of the fitted line, in mm per year. |
+| **Standard error (SE)** | The typical size of the error in the fitted rate. A 95% range is about ±1.96 SE. |
+| **Autocorrelation, AR(1)** | Noise that remembers: each month's anomaly is φ times last month's plus something new. φ = 0 is no memory. |
+| **Effective N** | How many truly independent months the record is worth once memory is accounted for. |
+| **GLS** | Generalized least squares, least squares that accounts for noise that is correlated. |
+| **Vertical land motion** | The ground under the gauge rising or sinking, from sediment compaction, groundwater pumping, earthquakes or rebound after ice melt. |
+| **PDO** | Pacific Decadal Oscillation, a decades-long swing in Pacific winds and temperatures that raises or lowers West Coast sea level for years at a time. |
+
+## The question
+
+The O3 tide fit ended on an open question: how much does the mean level the tides ride on change from year to year? The Golden Gate gauge has 170 years of monthly means. What is the rate, and how sure can anyone be of it?
+
+## San Francisco since 1854
+
+```{python}
+#| label: fig-sf
+#| fig-cap: "Monthly mean sea level at San Francisco, seasons removed, with the AR(1) trend fitted from 1897 (NOAA's window). Before 1897 the gauge had a datum shift, so those years are grey and not fitted."
+sf_anomaly, sf = fits["9414290"]
+
+# The whole record with seasons removed, measured from the trend line's 2000 level, in mm
+sf_full = (decompose(load_coops_monthly("9414290")["msl"])["anomaly"] - sf["predict"]([2000.0])[0]) * 1000
+before = sf_full.index < "1897-09-01"
+
+fig, ax = plt.subplots(figsize=(9, 4))
+# Months before the 1897 datum shift in soft grey, the fitted record in the first series colour
+ax.plot(sf_full.index[before], sf_full[before], lw=0.5, color=C["soft"])
+ax.plot(sf_full.index[~before], sf_full[~before], lw=0.5, color="C0", label="monthly anomaly")
+
+# The fitted trend line over the window it was fitted on
+years = np.linspace(1897.7, sf_anomaly.index[-1].year + 1, 200)
+dates = pd.to_datetime((years - 1970) * 365.25, unit="D", origin="unix")
+ax.plot(dates, (sf["predict"](years) - sf["predict"]([2000.0])[0]) * 1000, color="C1", lw=2,
+        label=f"trend, {sf['rate'] * 1000:.2f} mm/yr")
+
+# Mark the two events NOAA lists for this gauge
+# The labels sit at different heights so they don't overlap
+top = ax.get_ylim()[1]
+for when, what, height in (("1897-08-01", "datum shift", 0.9), ("1906-04-18", "1906 earthquake", 0.72)):
+    ax.axvline(pd.Timestamp(when), color=C["ink"], lw=0.5, ls=":")
+    ax.text(pd.Timestamp(when), top * height, " " + what, fontsize=8)
+ax.set_ylabel("mm relative to the 2000 trend level")
+ax.legend(loc="lower right")
+plt.show()
+```
+
+Rate: `{python} f"{sf['rate'] * 1000:.2f}"` mm/yr since 1897, about `{python} f"{sf['rate'] * 1000 * (2025 - 1897) / 10:.0f}"` cm over the record. The year-to-year wiggles are tens of millimetres, so a single year says little. The biggest spikes are El Niño winters (1941, 1983, 1998).
+
+## The slope is easy, the error bar is the hard part
+
+Ordinary least squares assumes every month is independent. Sea level isn't: a high month is usually followed by another high month.
+
+```{python}
+#| label: fig-memory
+#| fig-cap: "Each month's residual from the trend against the next month's, San Francisco. With no memory this would be a round cloud. The tilt is φ."
+resid = (sf_anomaly - sf["predict"](sf_anomaly.index.year + (sf_anomaly.index.month - 0.5) / 12)) * 1000
+
+# Pairs of consecutive months only (A gap would pair months that are not neighbours)
+gap = np.diff(sf_anomaly.index.year * 12 + sf_anomaly.index.month)
+now, nxt = resid.to_numpy()[:-1][gap == 1], resid.to_numpy()[1:][gap == 1]
+
+fig, ax = plt.subplots(figsize=(4.5, 4.5))
+ax.scatter(now, nxt, s=4, alpha=0.4)
+ax.plot([-150, 150], [-150 * sf["phi"], 150 * sf["phi"]], color="C1", lw=2, label=f"slope φ = {sf['phi']:.2f}")
+ax.set_xlabel("this month's residual (mm)")
+ax.set_ylabel("next month's residual (mm)")
+ax.legend(loc="upper left")
+plt.show()
+```
+
+```{python}
+#| label: memory-table
+# The same SF record fitted twice: assuming independent months, and with AR(1) memory
+white = trend(sf_anomaly, "white")
+pd.DataFrame({
+    "rate (mm/yr)": [white["rate"] * 1000, sf["rate"] * 1000],
+    "SE (mm/yr)": [white["rate_se"] * 1000, sf["rate_se"] * 1000],
+    "phi": [0.0, sf["phi"]],
+    "months": [white["n"], sf["n"]],
+    "effective N": [white["n_eff"], sf["n_eff"]],
+}, index=["ordinary least squares", "AR(1) least squares"]).round(3)
+```
+
+**SE** is the standard error of the rate. **phi** is the month-to-month memory. **effective N** is how many independent months the record is worth, about N (1 − φ) / (1 + φ).
+
+The rate barely moves, but the honest error bar is `{python} f"{sf['rate_se'] / white['rate_se']:.1f}"` times wider. `{python} f"{sf['n']:,}"` months behave like about `{python} f"{sf['n_eff']:.0f}"` independent ones.
+
+### How the AR(1) fit works
+
+The noise model is $\varepsilon_t = \varphi\, \varepsilon_{t-1} + w_t$, where $w_t$ is new, independent noise each month. Subtracting φ times last month removes the memory:
+
+$$
+y_t - \varphi\, y_{t-1} = (a + b\,t) - \varphi\,(a + b\,(t-1)) + w_t
+$$
+
+The right-hand side now has independent noise, so ordinary least squares on these "whitened" rows gives the right slope and the right error bar. Because φ isn't known up front, the fit alternates: fit the line, measure φ from the leftovers, re-whiten, refit, until φ stops changing. Where a month is missing, the previous observed month is k months back, so the memory left is $\varphi^k$ and the row becomes $(y_t - \varphi^k y_{t-k}) / \sqrt{1 - \varphi^{2k}}$. This is generalized least squares for AR(1) noise, done without building the full covariance matrix ([full derivation](theory.md)).
+
+## Checking against NOAA
+
+NOAA publishes a rate, an error and φ for each gauge, fitted the same way. Seven contrasting stations, on NOAA's own windows:
+
+```{python}
+#| label: noaa-compare
+# Seven contrasting stations: West Coast, East Coast, Gulf, Florida, Alaska
+PICKS = ["9414290", "9410170", "9447130", "8518750", "8724580", "8761724", "9455920"]
+
+# How NOAA's quoted error compares with this page's 1-sigma SE, across every well-covered station
+good = summary[summary["coverage"] > 0.9]
+ratio = good["noaa_err"] / good["se"]
+rate_gap = (good["rate"] - good["noaa_rate"]).abs().median()
+
+compare = summary.loc[PICKS, ["name", "start", "rate", "se", "noaa_rate", "noaa_err", "phi", "noaa_phi", "coverage"]]
+compare = compare.rename(columns={"rate": "rate (mm/yr)", "se": "SE", "noaa_rate": "NOAA rate",
+                                  "noaa_err": "NOAA ±", "noaa_phi": "NOAA phi"})
+compare.set_index("name").round(2)
+```
+
+**rate** and **SE** are this fit, **NOAA rate**, **NOAA ±** and **NOAA phi** are NOAA's published values (rounded to 0.01 inches per decade, 0.025 mm/yr). **coverage** is the share of months in the window that have gauge data.
+
+- **Rates match.** Across the `{python} f"{len(good)}"` stations with over 90% coverage, the median gap between this fit and NOAA's is `{python} f"{rate_gap:.2f}"` mm/yr, inside NOAA's rounding.
+- **NOAA's ± is the 1-sigma standard error, not a 95% range.** NOAA's site labels it a 95% confidence interval, but at those stations it is a median `{python} f"{ratio.median():.2f}"` times this page's 1-sigma SE (80% of stations between `{python} f"{ratio.quantile(0.1):.2f}"` and `{python} f"{ratio.quantile(0.9):.2f}"`). A 95% range would be about 1.96 times wider. SF's honest 95% range is ± `{python} f"{1.96 * sf['rate_se'] * 1000:.2f}"` mm/yr, not ± `{python} f"{summary.loc['9414290', 'noaa_err']:.2f}"`.
+- **Grand Isle differs** (coverage `{python} f"{summary.loc['8761724', 'coverage']:.2f}"`). NOAA's own series for it has 957 months where the gauge record has fewer than 600, so NOAA fits months this page doesn't have.
+
+## The short-record trap
+
+```{python}
+#| label: fig-rolling
+#| fig-cap: "San Francisco's rate fitted on sliding 20-year windows, with 95% ranges. The dashed line is the full-record rate."
+rows = []
+for start in range(1898, 2006):
+    piece = sf_anomaly[f"{start}-01-01":f"{start + 19}-12-31"]
+    f = trend(piece)
+    rows.append((start + 10, f["rate"] * 1000, 1.96 * f["rate_se"] * 1000))
+roll = pd.DataFrame(rows, columns=["middle", "rate", "ci"]).set_index("middle")
+
+fig, ax = plt.subplots(figsize=(9, 3.5))
+ax.fill_between(roll.index, roll["rate"] - roll["ci"], roll["rate"] + roll["ci"], alpha=0.2)
+ax.plot(roll.index, roll["rate"], lw=1.5)
+ax.axhline(sf["rate"] * 1000, color="C1", ls="--", lw=1)
+ax.axhline(0, color=C["ink"], lw=0.5)
+ax.set_xlabel("middle year of the 20-year window")
+ax.set_ylabel("rate (mm/yr)")
+plt.show()
+```
+
+Twenty-year rates swing from about `{python} f"{roll['rate'].min():.0f}"` to `{python} f"{roll['rate'].max():.0f}"` mm/yr, more than their own error bars allow, because the AR(1) model only knows about month-to-month memory, not decades-long swings like the PDO. From the 1980s to about 2011, PDO winds held West Coast sea level down, and it jumped when the pattern reversed. Any record shorter than a few decades mostly measures where it started and ended in that swing.
+
+## Is it speeding up?
+
+```{python}
+#| label: accel
+# A quadratic fit gives an acceleration; the rate since 1993 is the satellite-altimetry era
+rows = []
+for sid in PICKS:
+    anomaly, f = fits[sid]
+    q = trend(anomaly, degree=2)
+    recent = trend(anomaly["1993":])
+    rows.append({"station": summary.loc[sid, "name"], "full-record rate": f["rate"] * 1000,
+                 "acceleration (mm/yr²)": q["accel"] * 1000, "accel SE": q["accel_se"] * 1000,
+                 "rate since 1993": recent["rate"] * 1000, "since 1993 SE": recent["rate_se"] * 1000})
+accel = pd.DataFrame(rows).set_index("station")
+accel.round(3)
+```
+
+**acceleration** is the change in rate per year from a quadratic fit over NOAA's window, with its **SE**. **rate since 1993** is a line fitted from 1993, the start of satellite altimetry.
+
+The global rate since 1993 is about 3.3 mm/yr ([theory.md](theory.md)). The Battery in New York is speeding up: `{python} f"{accel.loc['The Battery', 'acceleration (mm/yr²)']:.3f}"` ± `{python} f"{accel.loc['The Battery', 'accel SE']:.3f}"` mm/yr², and `{python} f"{accel.loc['The Battery', 'rate since 1993']:.1f}"` mm/yr since 1993 against `{python} f"{accel.loc['The Battery', 'full-record rate']:.1f}"` over its whole record. SF's acceleration is within its error of zero, and its rate since 1993 is still about 2 mm/yr: the PDO held the Pacific coast down for much of that time, hiding the global speed-up. A quadratic over a record with decades-long swings is where AR(1) errors are most optimistic, so treat these SEs as lower bounds.
+
+## Around the US
+
+```{python}
+#| label: fig-all
+#| fig-cap: "Every NOAA trend station, this page's rate against NOAA's. Hollow points have under 90% coverage."
+fig, ax = plt.subplots(figsize=(6, 6))
+full_cov = summary["coverage"] > 0.9
+ax.scatter(summary.loc[full_cov, "noaa_rate"], summary.loc[full_cov, "rate"], s=14, label="over 90% coverage")
+ax.scatter(summary.loc[~full_cov, "noaa_rate"], summary.loc[~full_cov, "rate"], s=14, facecolors="none",
+           edgecolors="#1f77b4", label="gappy record")
+lim = [summary[["rate", "noaa_rate"]].min().min() - 1, summary[["rate", "noaa_rate"]].max().max() + 1]
+ax.plot(lim, lim, color=C["ink"], lw=0.5)
+for sid in ("8761724", "9453220", "8771013", "9414290"):
+    if sid in summary.index:
+        ax.annotate(summary.loc[sid, "name"], (summary.loc[sid, "noaa_rate"], summary.loc[sid, "rate"]),
+                    fontsize=8, xytext=(5, -10), textcoords="offset points")
+ax.set_xlabel("NOAA rate (mm/yr)")
+ax.set_ylabel("this page's rate (mm/yr)")
+ax.legend(loc="upper left")
+plt.show()
+
+# The extremes among well-covered records, so a gappy fit can't set the range
+top = good.sort_values("rate")
+```
+
+Among well-covered gauges, rates run from `{python} f"{top['rate'].iloc[0]:.1f}"` mm/yr (`{python} top['name'].iloc[0]`) to `{python} f"{top['rate'].iloc[-1]:.1f}"` mm/yr (`{python} top['name'].iloc[-1]`). It's the same ocean. A gauge measures water against land, and the land moves:
+
+- **The Gulf Coast sinks.** Grand Isle sits on Mississippi delta sediment that compacts under its own weight. Eagle Point, in Galveston Bay, is on ground that sank as groundwater was pumped out. Both see sea level rise several times faster than the ocean does.
+- **Southern Alaska rises.** The land is rebounding from the weight of melted glaciers, with tectonic uplift on top, so gauges like Yakutat and Juneau show sea level falling.
+- **San Francisco is close to the ocean's own rate.** The global average over 1901 to 2018 was about 1.7 mm/yr (IPCC AR6), a little under SF's 2.0.
+
+## How the picker works
+
+At build time this page downloads every station's monthly means, removes the seasonal cycle and fits the AR(1) trend over NOAA's window, as above. Your browser only receives each station's yearly means, its rate and SE, and draws the line out to the year you pick: rate × (year − 2000), with a band of ± 1.96 SE × (year − 2000). The data refreshes when the page is rebuilt, at most 30 days after the last download.
+
+## Where I was wrong
+
+<!-- Your lines: what surprised you, what you got wrong first, what you'd do with two more weeks -->
+
+-
+
+## Library additions
+
+| Function | Module | What it does |
+|----------|--------|--------------|
+| `load_coops_monthly()` | `lib/io.py` | Fetch a NOAA station's full record of monthly mean sea level |
+| `load_noaa_trends()` | `lib/io.py` | Fetch NOAA's published sea-level trend, error and φ for every US station |
+| `decompose()` | `lib/timeseries.py` | Split a monthly series into its seasonal cycle and anomaly |
+| `trend()` | `lib/timeseries.py` | Linear or quadratic trend with AR(1) noise and an honest standard error |

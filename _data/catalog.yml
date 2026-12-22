@@ -1,0 +1,428 @@
+# All 42 projects. Status: planned | in-progress | done
+# Fields: atmosphere | ocean | earth | space | life | technique
+
+# ── Atmosphere ──────────────────────────────────────────────────────────────
+- id: A1
+  slug: sf-fog
+  title: Why SF has fog and Madrid doesn't
+  field: atmosphere
+  status: planned
+  science: Marine layer, temperature inversions, terrain-shaped climate
+  technique: Gridded data, climatologies, anomalies
+  data: NOAA ISD station data, AEMET OpenData
+  module: io, climatology
+
+- id: A2
+  slug: weather-balloon
+  title: Read a weather balloon sounding
+  field: atmosphere
+  status: planned
+  science: Atmospheric stability, CAPE, why thunderstorms form
+  technique: Thermodynamic diagrams (Skew-T), parcel theory
+  data: IGRA soundings, U. Wyoming archive
+  module: thermo
+
+- id: A3
+  slug: atmospheric-rivers
+  title: Track atmospheric rivers into California
+  field: atmosphere
+  status: planned
+  science: Moisture transport, the jet stream, extreme rain
+  technique: Feature detection and tracking through time
+  data: ERA5 reanalysis (Copernicus)
+  module: tracking
+
+- id: A4
+  slug: tiny-weather-model
+  title: Write a tiny weather model from scratch
+  field: atmosphere
+  status: planned
+  science: Fluid dynamics, advection, chaos
+  technique: Finite-difference PDE solvers, numerical stability (CFL)
+  data: Synthetic, then ERA5 starting conditions
+  module: numerics
+
+- id: A5
+  slug: grade-forecast
+  title: Grade a real weather forecast
+  field: atmosphere
+  status: planned
+  science: Predictability and why forecasts fail after ~10 days
+  technique: Forecast verification (Brier score, CRPS)
+  data: NOAA GFS archive on AWS
+  module: verify
+
+- id: A6
+  slug: lightning-from-space
+  title: Map lightning from space
+  field: atmosphere
+  status: planned
+  science: Convection and charge separation in storms
+  technique: Point-process statistics, density estimation
+  data: GOES-R GLM on AWS
+  module: spatial
+
+- id: A7
+  slug: hurricane-intensification
+  title: What makes a hurricane intensify?
+  field: atmosphere
+  status: planned
+  science: Tropical cyclone thermodynamics, ocean heat as fuel
+  technique: Track and intensity time series, composites
+  data: IBTrACS best-track archive
+  module: events
+
+- id: A8
+  slug: wildfire-smoke
+  title: Follow wildfire smoke across the Bay
+  field: atmosphere
+  status: planned
+  science: Aerosol transport, air quality
+  technique: Combining satellite plumes with ground sensors
+  data: NOAA HMS smoke, EPA AirNow, PurpleAir
+  module: spatial
+
+# ── Ocean ────────────────────────────────────────────────────────────────────
+- id: O1
+  slug: el-nino-index
+  title: Build the El Niño index from scratch
+  field: ocean
+  status: planned
+  science: Ocean–atmosphere coupling, the Walker circulation
+  technique: Anomalies, PCA/EOFs (dominant patterns)
+  data: NOAA OISST, ERSSTv5
+  module: indices, patterns
+
+- id: O2
+  slug: kelvin-waves
+  title: Watch Kelvin waves cross the Pacific
+  field: ocean
+  status: planned
+  science: Equatorial wave dynamics, how El Niño grows
+  technique: Hovmöller diagrams, fitting wave speeds
+  data: TAO/TRITON buoy array (NOAA PMEL)
+  module: waves
+
+- id: O3
+  slug: sf-tides
+  title: Predict the tides, from SF Bay to the Bay of Bengal
+  field: ocean
+  status: done
+  science: Tidal forces from the Moon and Sun
+  technique: Harmonic analysis (least-squares sinusoid fits)
+  data: NOAA CO-OPS and UHSLC tide gauges
+  module: signal, harmonics
+
+- id: O4
+  slug: marine-heatwaves
+  title: Detect marine heatwaves off California
+  field: ocean
+  status: planned
+  science: Ocean heat budgets, "the Blob"
+  technique: Percentile-threshold event detection
+  data: NOAA OISST
+  module: events
+
+- id: O5
+  slug: sea-level-rise
+  title: Measure sea-level rise yourself
+  field: ocean
+  status: done
+  science: Thermal expansion, ice melt, land motion
+  technique: Trend estimation with correlated noise
+  data: NOAA tide gauges, satellite altimetry
+  module: timeseries
+
+- id: O6
+  slug: upwelling
+  title: Upwelling — why the Bay's water is cold
+  field: ocean
+  status: planned
+  science: Ekman transport, nutrients, productivity
+  technique: Wind-stress calculation, lagged correlation
+  data: NDBC buoys, NASA OceanColor chlorophyll
+  module: stats
+
+- id: O7
+  slug: ocean-wave-spectra
+  title: Read ocean waves from buoy spectra
+  field: ocean
+  status: planned
+  science: Wave physics, dispersion, swell from distant storms
+  technique: Power spectral density, back-tracing a storm's location
+  data: NDBC and CDIP spectral wave data
+  module: signal
+
+- id: O8
+  slug: argo-floats
+  title: Map the ocean interior with robot floats
+  field: ocean
+  status: planned
+  science: Stratification, ocean heat content
+  technique: Interpolating irregularly sampled profiles
+  data: Argo float data (GDAC)
+  module: profiles
+
+# ── Solid Earth ──────────────────────────────────────────────────────────────
+- id: E1
+  slug: locate-earthquake
+  title: Locate a Bay Area earthquake yourself
+  field: earth
+  status: planned
+  science: Seismic P and S waves, Earth's interior
+  technique: Filtering, phase picking, least-squares inversion
+  data: EarthScope/IRIS and NCEDC waveforms
+  module: signal, inverse
+
+- id: E2
+  slug: aftershock-forecast
+  title: Forecast aftershocks
+  field: earth
+  status: planned
+  science: Omori's law, how one quake triggers others
+  technique: Point processes, maximum-likelihood fitting
+  data: USGS ComCat catalog
+  module: forecast
+
+- id: E3
+  slug: gutenberg-richter
+  title: Why small quakes vastly outnumber big ones
+  field: earth
+  status: planned
+  science: Gutenberg–Richter scaling, fault physics
+  technique: Power-law fitting and its pitfalls
+  data: USGS ComCat catalog
+  module: stats
+
+- id: E4
+  slug: san-andreas-gps
+  title: Watch the San Andreas move with GPS
+  field: earth
+  status: planned
+  science: Plate tectonics, elastic rebound, fault creep
+  technique: Time-series decomposition (trend, seasonal, steps)
+  data: Nevada Geodetic Lab GNSS time series
+  module: timeseries
+
+- id: E5
+  slug: microseisms
+  title: Hear ocean storms in seismometers
+  field: earth
+  status: planned
+  science: Microseisms — how ocean waves shake the ground
+  technique: Spectrograms, cross-correlation
+  data: Continuous seismic data (EarthScope)
+  module: signal
+
+- id: E6
+  slug: magnetic-anomalies
+  title: Why rocks break your compass
+  field: earth
+  status: planned
+  science: Crustal magnetism, seafloor spreading, magnetic reversals
+  technique: Potential fields, FFT-based upward continuation
+  data: EMAG2 magnetic anomaly grid (NOAA NCEI)
+  module: fields
+
+- id: E7
+  slug: moving-continents
+  title: Reconstruct moving continents
+  field: earth
+  status: planned
+  science: Plate motion over geologic time
+  technique: Spherical geometry, Euler-pole rotations
+  data: GPlates plate models
+  module: geo
+
+- id: E8
+  slug: insar-deformation
+  title: See the ground deform from orbit
+  field: earth
+  status: planned
+  science: Subsidence, landslides, volcanic inflation
+  technique: Radar interferometry (InSAR), phase unwrapping
+  data: Sentinel-1 via Alaska Satellite Facility
+  module: radar
+
+# ── Space ─────────────────────────────────────────────────────────────────────
+- id: S1
+  slug: geomagnetic-storms
+  title: Forecast geomagnetic storms from the solar wind
+  field: space
+  status: planned
+  science: The magnetosphere, space plasma physics
+  technique: Lagged correlation, short-range forecasting
+  data: NOAA SWPC, DSCOVR real-time solar wind
+  module: forecast
+
+- id: S2
+  slug: sunspot-cycle
+  title: Model the 11-year sunspot cycle
+  field: space
+  status: planned
+  science: The solar dynamo
+  technique: Periodograms, cycle-shape forecasting
+  data: SILSO sunspot numbers
+  module: signal
+
+- id: S3
+  slug: exoplanet-transit
+  title: Find an exoplanet in TESS light curves
+  field: space
+  status: planned
+  science: Planetary transits, stellar variability
+  technique: Detrending, box least-squares periodogram
+  data: NASA MAST (TESS) via lightkurve
+  module: timeseries
+
+- id: S4
+  slug: asteroid-orbit
+  title: Work out an asteroid's orbit from observations
+  field: space
+  status: planned
+  science: Kepler's laws, orbital mechanics
+  technique: Nonlinear least squares (orbit determination)
+  data: Minor Planet Center, JPL Horizons
+  module: inverse, orbits
+
+- id: S5
+  slug: satellite-passes
+  title: Predict satellite passes over SF
+  field: space
+  status: planned
+  science: Orbit propagation, atmospheric drag
+  technique: SGP4 propagation, coordinate frames
+  data: CelesTrak orbital elements
+  module: orbits
+
+- id: S6
+  slug: gravitational-waves
+  title: Detect gravitational waves from merging black holes
+  field: space
+  status: planned
+  science: General relativity, compact binaries
+  technique: Whitening, matched filtering
+  data: GWOSC open data via gwpy
+  module: signal
+
+- id: S7
+  slug: mars-weather
+  title: Weather on Mars
+  field: space
+  status: planned
+  science: Thin atmospheres, dust storms, other planets' climates
+  technique: Reuses A1's climatology on another planet
+  data: NASA PDS (Curiosity REMS, Perseverance MEDA)
+  module: climatology
+
+# ── Life ─────────────────────────────────────────────────────────────────────
+- id: L1
+  slug: bird-migration-radar
+  title: See bird migration on weather radar
+  field: life
+  status: planned
+  science: Radar physics, migration ecology
+  technique: Radar volume processing, separating birds from rain
+  data: NOAA NEXRAD on AWS (KMUX), bioRad
+  module: radar
+
+- id: L2
+  slug: whale-calls
+  title: Find whale calls in deep-sea recordings
+  field: life
+  status: planned
+  science: Bioacoustics, whale behaviour
+  technique: Spectrograms, detection in noise
+  data: MBARI Pacific Sound hydrophone on AWS
+  module: signal, detect
+
+- id: L3
+  slug: evolutionary-tree
+  title: Build an evolutionary tree from DNA
+  field: life
+  status: planned
+  science: Evolution, how species diverge
+  technique: Sequence alignment (dynamic programming), tree building
+  data: NCBI GenBank via Biopython
+  module: bio
+
+- id: L4
+  slug: molecular-clock
+  title: Date a split with a molecular clock
+  field: life
+  status: planned
+  science: Mutation rates, divergence times
+  technique: Rate models, calibrating against fossils
+  data: NCBI GenBank, TimeTree
+  module: bio
+
+- id: L5
+  slug: animal-tracks
+  title: Decode animal movement tracks
+  field: life
+  status: planned
+  science: Foraging and migration behaviour
+  technique: Random walks, hidden Markov models
+  data: Movebank tracking data
+  module: movement
+
+- id: L6
+  slug: predator-prey
+  title: Predator–prey cycles
+  field: life
+  status: planned
+  science: Population dynamics, Lotka–Volterra
+  technique: Fitting ODEs to data
+  data: Classic lynx–hare records, LTER datasets
+  module: dynamics
+
+- id: L7
+  slug: species-range-shifts
+  title: Where species live, and where they'll move
+  field: life
+  status: planned
+  science: Ecological niches, climate-driven range shifts
+  technique: Species distribution models
+  data: GBIF occurrences, WorldClim climate
+  module: spatial
+
+- id: L8
+  slug: kelp-forests
+  title: Watch California's kelp forests collapse and recover
+  field: life
+  status: planned
+  science: Ecosystem tipping points, marine heatwave impacts
+  technique: Regime-shift detection in satellite time series
+  data: Kelpwatch (Landsat kelp canopy)
+  module: events
+
+# ── Technique cross-cuts ─────────────────────────────────────────────────────
+- id: X1
+  slug: data-assimilation
+  title: Data assimilation with Kalman filters
+  field: technique
+  status: planned
+  science: How forecasts absorb observations; ensemble Kalman filters
+  technique: Extended and ensemble Kalman filters
+  data: A4 toy weather model, S1 solar wind, E4 GPS
+  module: assimilation
+
+- id: X2
+  slug: fourier-wavelets
+  title: Fourier vs. wavelets across the sciences
+  field: technique
+  status: planned
+  science: When signals change over time, and how to see it
+  technique: Short-time Fourier, continuous wavelet transform
+  data: Tides (O3), microseisms (E5), sunspots (S2)
+  module: signal
+
+- id: X3
+  slug: bayesian-fitting
+  title: Bayesian fitting with honest error bars
+  field: technique
+  status: planned
+  science: Uncertainty, priors, Markov chain Monte Carlo
+  technique: PyMC MCMC, posterior predictive checks
+  data: Aftershocks (E2), sea-level trend (O5), molecular clock (L4)
+  module: inverse

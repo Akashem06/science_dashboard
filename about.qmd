@@ -1,0 +1,42 @@
+---
+title: "How this works"
+subtitle: "A note on the structure behind these projects."
+---
+
+Each project here teaches one science concept, uses one technique to investigate it, and adds a reusable Python module to a shared library. They are meant to compound: the signal processing tools built for tides get reused for earthquakes, which get reused for gravitational waves.
+
+## Picking the next project
+
+Three filters, in order:
+
+1. **Curiosity.** Pick the science you would read about at 1am anyway. Motivation compounds too.
+2. **Reuse.** Prefer a project that uses modules already built and adds exactly one new technique. Each project should be cheaper than the last.
+3. **Ground truth.** Prefer a project where the answer can be checked against something real. A USGS earthquake location, a NOAA tide prediction, tomorrow's forecast. Getting it wrong is the most useful outcome.
+
+## How a write-up is structured
+
+Every project page follows the same seven sections:
+
+1. **The question.** What I wanted to know and why.
+2. **The science.** What is physically going on, in plain words, before any code.
+3. **The data.** Where it comes from, what its quirks are.
+4. **What I did.** The technique, with the key code shown.
+5. **What I found.** The figures, then one paragraph of interpretation.
+6. **Where I was wrong.** What surprised me, what I would do differently.
+7. **Library additions.** Which functions the project added to `lib/`.
+
+The science section is always written before the code. If I cannot explain what is happening without the code, I do not understand it yet.
+
+## The shared library
+
+`lib/` grows one project at a time. Modules are stubs until their founding project fills them in.
+
+| Module | What it does | Founding project |
+|--------|--------------|-----------------|
+| `io` | Load NetCDF, station, catalog and waveform data | A1 |
+| `climatology` | Baselines, anomalies, seasonal cycles | A1 |
+| `signal` | Filters, spectra, cross-correlation, matched filtering | O3 |
+| `timeseries` | Trends, seasonal decomposition, step detection | O5 |
+| `patterns` | PCA/EOFs, dominant modes of variability | O1 |
+| `inverse` | Least squares and maximum likelihood with uncertainty | E1 |
+| `events` | Detect and track discrete events | O4 |

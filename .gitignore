@@ -1,0 +1,14 @@
+_site/
+.quarto/
+__pycache__/
+*.pyc
+*.ipynb_checkpoints/
+.env
+*.egg-info/
+dist/
+
+/.quarto/
+**/*.quarto_ipynb
+
+# Local data cache
+data/cache/

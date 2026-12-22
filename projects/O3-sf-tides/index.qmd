@@ -1,0 +1,721 @@
+---
+title: "Predict the tides, from SF Bay to the Bay of Bengal"
+subtitle: "The Moon and Sun pull on the ocean in a predictable sum of sinusoids. Can I reconstruct SF's tides from scratch, forecast tomorrow's high water, and see why tides look so different around the world?"
+date: November 28, 2026
+categories: [ocean, signal-processing, harmonic-analysis]
+---
+
+:::: {.project-meta}
+::: {.meta-item}
+[Field]{.meta-label}
+Ocean and Climate
+:::
+
+::: {.meta-item}
+[Technique]{.meta-label}
+Harmonic analysis (least squares)
+:::
+
+::: {.meta-item}
+[Data]{.meta-label}
+NOAA CO-OPS and UHSLC, 7 tide gauges
+:::
+
+::: {.meta-item}
+[Modules]{.meta-label}
+`lib.io`, `lib.signal`
+:::
+::::
+
+## Tide forecast
+
+Pick a station and a start date for 7 days of high and low tides in local time. The forecast runs in your browser from waves fitted to each station's most recent year of data. [How it works](#how-the-forecast-works).
+
+```{python}
+#| label: forecast-fit
+#| code-fold: true
+#| code-summary: "Code: set up the page and refit every station on its most recent year"
+import sys
+from pathlib import Path
+
+# Quarto runs this page from projects/O3-sf-tides/, two folders below the repo root
+# Adding the repo root to the import path lets us import the shared lib/ package
+sys.path.insert(0, str(Path.cwd().resolve().parents[1]))
+
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from lib.io import load_coops_tides, load_uhslc_hourly, load_coops_predictions
+from lib.signal import CONSTITUENTS as SPEEDS, DEFAULT_EPOCH, find_high_low, harmonic_fit, harmonic_predict
+from lib import plotstyle
+
+# Design system chart style. C holds the ink / soft colours for reference lines
+C = plotstyle.use()
+
+# Today's date at midnight UTC, the moment this page was built
+today = pd.Timestamp.now(tz="UTC").normalize()
+
+def day(ts):
+    """Timestamp to the "YYYY-MM-DD" string the loaders expect"""
+    return f"{ts:%Y-%m-%d}"
+
+# Each station: how to load its recent data, its local time zone, and its NOAA ID (None if UHSLC)
+#   NOAA is live, so its window ends today
+#   UHSLC runs about 2 months behind, so load 3 years and keep whatever the newest year turns out to be
+#   Time zones use the standard names browsers understand, so the forecast shows local times
+RECENT = (day(today - pd.Timedelta(days=366)), day(today))
+LONG = (day(today - pd.Timedelta(days=3 * 365)), day(today))
+LIVE = {
+    "San Francisco, USA":     (lambda: load_coops_tides("9414290", *RECENT), "America/Los_Angeles", "9414290"),
+    "Key West, Florida":      (lambda: load_coops_tides("8724580", *RECENT), "America/New_York",    "8724580"),
+    "Marseille, France":      (lambda: load_uhslc_hourly(824, *LONG),        "Europe/Paris",        None),
+    "Chittagong, Bangladesh": (lambda: load_uhslc_hourly(124, *LONG),        "Asia/Dhaka",          None),
+    "Cochin, India":          (lambda: load_uhslc_hourly(174, *LONG),        "Asia/Kolkata",        None),
+    "Hong Kong, China":       (lambda: load_uhslc_hourly(329, *LONG),        "Asia/Hong_Kong",      None),
+    "Mera, Japan":            (lambda: load_uhslc_hourly(352, *LONG),        "Asia/Tokyo",          None),
+}
+
+# The browser side computes hours since this same reference time, so the phases line up
+assert DEFAULT_EPOCH == pd.Timestamp("2000-01-01", tz="UTC")
+
+sites, live_fits, info = [], {}, []
+for name, (load, tz, noaa_id) in LIVE.items():
+    # Keep only the newest 365 days the station has
+    data = load()
+    recent = data[data.index > data.index.max() - pd.Timedelta(days=365)]
+    fit = harmonic_fit(recent["water_level"], recent.index, constituents=list(SPEEDS))
+    live_fits[name] = fit
+
+    # Everything the browser needs to rebuild the tide: the mean level plus each wave's size, timing and speed
+    # NOAA heights are above MLLW, the level US tide tables use, so Z0 is kept
+    # UHSLC heights are from each gauge's own arbitrary zero, so Z0 is dropped and the forecast is shown around the mean
+    sites.append({
+        "name": name, "tz": tz, "noaa": noaa_id,
+        "z0": fit["Z0"] if noaa_id else 0.0,
+        "datum": "m above MLLW" if noaa_id else "m from mean sea level",
+        "waves": [{"amp": c["amplitude"], "phase": c["phase_deg"], "speed": c["speed"]}
+                  for c in fit["constituents"].values()],
+    })
+
+    # How old the fit's data is, so a stale station stands out
+    info.append({"station": name,
+                 "fitted on data up to": day(recent.index.max()),
+                 "days old": (today - recent.index.max().normalize()).days,
+                 "fit RMS (m)": round(fit["residual_rms"], 2)})
+
+# Hand the fitted waves to the browser-side (Observable JS) cells
+ojs_define(sites=sites)
+```
+
+
+```{ojs}
+//| code-fold: true
+//| code-summary: "Code: the forecaster (Runs in your browser)"
+// Station picker and start date (Defaults to today)
+viewof site = Inputs.select(sites, {label: "Station", format: s => s.name})
+viewof start = Inputs.date({label: "Start date", value: new Date()})
+```
+
+```{ojs}
+//| code-fold: true
+//| code-summary: "Code: series colours from the design system"
+// Observed and predicted use the first two token series colours, so they follow the site theme
+series = {
+  const css = getComputedStyle(document.documentElement)
+  return {observed: css.getPropertyValue("--data-1").trim(), predicted: css.getPropertyValue("--data-2").trim()}
+}
+```
+
+```{ojs}
+//| code-fold: true
+//| code-summary: "Code: plot the forecast"
+// Plot every 6th minute (Plenty for a smooth line), with times shifted to the station's wall clock
+// The x scale is "utc" so the shifted times are labelled exactly as stored, in station local time
+Plot.plot({
+  width: 900, height: 280,
+  x: {type: "utc", label: `Local time, ${site.tz}`},
+  y: {label: site.datum, grid: true},
+  marks: [
+    Plot.ruleY([site.z0], {strokeOpacity: 0.3}),
+    Plot.line(curve.filter((_, i) => i % 6 === 0), {x: d => wallClock(d.time, site.tz), y: "height", stroke: series.predicted}),
+    Plot.dot(extremes, {x: d => wallClock(d.time, site.tz), y: "height", r: 3, fill: series.predicted}),
+    Plot.text(extremes, {x: d => wallClock(d.time, site.tz), y: "height", text: d => d.height.toFixed(2),
+                         dy: d => d.type === "High" ? -10 : 10, fontSize: 9})
+  ]
+})
+```
+
+```{ojs}
+//| code-fold: true
+//| code-summary: "Code: the high and low tide table"
+// One row per high or low, with the date and time written out in the station's local time
+Inputs.table(extremes.map(e => ({
+  day: e.time.toLocaleDateString("en-GB", {timeZone: site.tz, weekday: "short", day: "numeric", month: "short"}),
+  time: e.time.toLocaleTimeString("en-GB", {timeZone: site.tz, hour: "2-digit", minute: "2-digit"}),
+  tide: e.type,
+  "height (m)": e.height.toFixed(2)
+})), {rows: 12})
+```
+
+### How is it doing right now?
+
+SF and Key West only: the last 3 days of NOAA readings against the forecast. UHSLC stations publish about two months late, so they have no live check.
+
+```{ojs}
+//| code-fold: true
+//| code-summary: "Code: fetch the last 3 days from NOAA"
+// date=recent asks NOAA for the last 72 hours of 6-minute readings, in metres above MLLW, times in UTC
+// Returns null for UHSLC stations, or if NOAA can't be reached
+recent = {
+  if (!site.noaa) return null
+  const url = "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=water_level&date=recent" +
+              `&station=${site.noaa}&datum=MLLW&units=metric&time_zone=gmt&format=json&application=web-client`
+  try {
+    const json = await (await fetch(url)).json()
+    // NOAA sends times like "2026-11-28 18:12" in UTC, so add the "T" and "Z" JavaScript needs
+    return json.data.map(d => {
+      const time = new Date(d.t.replace(" ", "T") + "Z")
+      return {time, observed: +d.v, predicted: tide(site, time)}
+    })
+  } catch (e) {
+    return null
+  }
+}
+```
+
+```{ojs}
+//| code-fold: true
+//| code-summary: "Code: plot observed vs forecast"
+// RMS of the last 3 days: square every miss, average, square root (Same as the top of the page)
+// The chart uses the same observed / predicted series colours as every other chart on this page
+recent === null
+  ? md`*${site.noaa ? "Could not reach NOAA right now." : `No live data for ${site.name}, UHSLC publishes about two months late.`}*`
+  : html`<p>Last 3 days at ${site.name}: forecast is off by
+      <b>${(100 * Math.sqrt(d3.mean(recent, d => (d.observed - d.predicted) ** 2))).toFixed(0)} cm</b> RMS.</p>
+    ${Plot.plot({
+      width: 900, height: 220,
+      x: {type: "utc", label: `Local time, ${site.tz}`},
+      y: {label: site.datum, grid: true},
+      color: {legend: true, domain: ["observed", "predicted"], range: [series.observed, series.predicted]},
+      marks: [
+        Plot.line(recent, {x: d => wallClock(d.time, site.tz), y: "observed", stroke: () => "observed"}),
+        Plot.line(recent, {x: d => wallClock(d.time, site.tz), y: "predicted", stroke: () => "predicted"})
+      ]
+    })}`
+```
+
+## Vocabulary
+
+| Term | Meaning |
+|------|---------|
+| **NOAA, CO-OPS** | The US National Oceanic and Atmospheric Administration, and its branch (Center for Operational Oceanographic Products and Services) that runs US tide gauges and serves their data. |
+| **UHSLC** | University of Hawaii Sea Level Center, the source for every non-US gauge here. |
+| **Constituent** | One sine wave inside the tide, at a speed set by the Moon and Sun. The letter is a historical label (M Moon, S Sun), the number is roughly cycles per day. M4, MS4 and M6 are shallow-water overtides. |
+| **Amplitude, phase** | A wave's height from middle to peak, and where it is in its cycle at a reference time (0 to 360 degrees). |
+| **Period, speed** | Time for one cycle (12.42 h for M2), or the same in degrees per hour (28.98). Period = 360 / speed. |
+| **Harmonic analysis** | Fitting the amplitude and phase of sine waves whose speeds are already known. |
+| **Least squares** | Choosing the answer with the smallest total of squared misses. |
+| **Z0** | The mean water level the waves ride on. |
+| **MLLW** | Mean lower low water, the zero US tide tables measure from. UHSLC gauges each use their own zero. |
+| **Residual, RMS** | Measured minus predicted. RMS (root mean square) is its typical size: square, average, square root. |
+| **Spring, neap** | The largest and smallest tidal ranges, when the Sun and Moon line up or sit at right angles. |
+| **Semidiurnal, diurnal, mixed** | Two tides a day, one a day, or both. |
+| **Form factor** | (K1 + O1) / (M2 + S2), how once-a-day a tide is. |
+| **Nodal cycle** | An 18.6-year wobble in the Moon's orbit that scales each wave by a few percent. |
+| **Storm surge** | Water pushed by wind and low pressure. Not astronomical, so not predictable here. |
+
+## The question
+
+The Golden Gate tide gauge has recorded San Francisco's water level since 1854. Can one year of it be split into astronomical waves and used to predict tides it has never seen? And if the method works anywhere, why does Chittagong swing 5 m while Marseille barely moves?
+
+## Backtest: San Francisco, 2023
+
+Fitted on the first 335 days of 2023, tested on the last 30, which the fit never saw. The legend marks observed and predicted.
+
+```{python}
+#| label: setup
+#| code-fold: true
+#| code-summary: "Code: load the data and fit the model"
+# Imports and the lib/ path are set up in the first cell at the top of the page
+
+# Download one year of water levels from NOAA (Cached in data/cache/ after the first run)
+# 9414290 is NOAA's station ID for the San Francisco tide gauge at the Golden Gate
+# Returns a table with one row every 6 minutes, water level in metres above MLLW
+df = load_coops_tides(station="9414290", begin="2023-01-01", end="2023-12-31")
+
+# The 8 biggest tidal constituents, each one a sine wave at a speed fixed by astronomy
+#   M2, S2, N2, K2: twice-a-day waves (Moon, Sun, Moon's elliptical orbit, Moon + Sun tilt)
+#   K1, O1, P1, Q1: once-a-day waves, caused by the Moon and Sun sitting above or below the equator
+CONSTITUENTS = ["M2", "S2", "N2", "K2", "K1", "O1", "P1", "Q1"]
+
+# Split the year into a training set and a test set
+# The model only learns from the first 335 days, the last 30 days are hidden from it
+# This way the forecast is judged on water it has never seen
+cut = df.index.max() - pd.Timedelta(days=30)
+train, test = df[df.index <= cut], df[df.index > cut]
+
+# Fit the amplitude and phase of each constituent with least squares (See theory.md)
+# result holds the fitted waves, pred is the model's forecast for the hidden 30 days
+result = harmonic_fit(train["water_level"], train.index, constituents=CONSTITUENTS)
+pred = harmonic_predict(result, test.index)
+```
+
+```{python}
+#| label: fig-main
+#| fig-cap: "Observed vs predicted tides, San Francisco, December 2023. The model was fitted on the preceding 335 days."
+# The residual is what the model missed (Observed minus predicted, in metres)
+resid = test["water_level"].to_numpy() - pred
+
+# True/False mask that picks out only the first 7 days of the test window
+week = test.index < test.index[0] + pd.Timedelta(days=7)
+
+# RMS (root mean square) error: square every miss, average them, then take the square root
+# Squaring stops positive and negative misses from cancelling out
+rms_30 = np.sqrt(np.mean(resid ** 2))
+rms_7 = np.sqrt(np.mean(resid[week] ** 2))
+
+# Two stacked panels sharing one time axis
+# The top panel (Water level) is 3x taller than the bottom one (Residual)
+fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(9, 5), sharex=True,
+                               gridspec_kw={"height_ratios": [3, 1]})
+
+# Top panel: what the water did vs what the model predicted
+# lw is line width, kept thin so the two curves don't blur together
+ax1.plot(test.index, test["water_level"], lw=0.8, label="observed")
+ax1.plot(test.index, pred, lw=0.8, label="predicted")
+ax1.set_ylabel("water level (m, MLLW)")
+ax1.legend(loc="upper right")
+
+# Bottom panel: the residual, with an ink line at zero (A perfect forecast would sit on it)
+ax2.plot(test.index, resid, lw=0.6, color=C["soft"])
+ax2.axhline(0, color=C["ink"], lw=0.5)
+ax2.set_ylabel("residual (m)")
+
+# Tilt the date labels so they don't overlap
+fig.autofmt_xdate()
+plt.show()
+```
+
+Error: `{python} f"{rms_7 * 100:.0f}"` cm RMS over the first unseen week, `{python} f"{rms_30 * 100:.0f}"` cm over 30 days, against a 2 m range. The slow multi-day swings in the residual are storm surge.
+
+## What the tide is made of
+
+The tide at one place is a sum of sine waves (constituents):
+
+| speeds → set by the Moon and Sun, the same everywhere
+| amplitudes and phases → set by the local coastline, fitted from data
+
+The SF fit taken apart over three days, on a shared scale, with the sum at the bottom. Where peaks line up the water is high, where a peak meets a trough they cancel. Here it shows in the lows: one drops about a metre and the other barely dips, because K1 and O1 add to M2 at one and cancel it at the other.
+
+```{python}
+#| label: fig-constituents
+#| fig-cap: "The eight fitted SF constituents over three days, biggest first, on a shared scale. The bottom panel is their sum, the tide the model predicts."
+def only(*names):
+    """Copy of the SF fit that keeps only the named constituents
+
+    Z0 (The average water level) is set to 0 so the curve wobbles around zero
+    harmonic_predict() accepts any dict in this shape, so we can predict with any subset of waves
+    """
+    return {"Z0": 0.0, "epoch": result["epoch"],
+            "constituents": {k: result["constituents"][k] for k in names}}
+
+# Three days is long enough to see the once-a-day and twice-a-day waves drift against each other
+t3 = test.index[test.index < test.index[0] + pd.Timedelta(days=3)]
+
+# Sort the constituents biggest first, so the panels read from most to least important
+amps = {k: v["amplitude"] for k, v in result["constituents"].items()}
+order = sorted(amps, key=amps.get, reverse=True)
+
+# One short panel per constituent, plus a taller panel at the bottom for the sum
+fig, axes = plt.subplots(len(order) + 1, 1, figsize=(9, 9), sharex=True,
+                         gridspec_kw={"height_ratios": [1] * len(order) + [2.5]})
+
+# Every constituent panel gets the same y-limits (Biggest amplitude plus 10% headroom)
+# Without this matplotlib would zoom each panel to fit, and a 4 cm wave would look as big as M2
+lim = 1.1 * max(amps.values())
+
+for ax, name in zip(axes, order):
+    ax.plot(t3, harmonic_predict(only(name), t3), lw=0.8)
+    ax.set_ylim(-lim, lim)
+    ax.axhline(0, color=C["ink"], lw=0.3)
+
+    # Label each panel with its name and period (Period in hours = 360 degrees / speed in degrees per hour)
+    period = 360 / result["constituents"][name]["speed"]
+    ax.set_ylabel(f"{name}\n{period:.2f} h", rotation=0, ha="right", va="center", fontsize=8)
+    ax.tick_params(labelsize=7)
+
+# Bottom panel: all eight added together, the same curve as the predicted forecast above
+axes[-1].plot(t3, harmonic_predict(only(*order), t3), lw=1.0, color=C["ink"])
+axes[-1].axhline(0, color=C["ink"], lw=0.3)
+axes[-1].set_ylabel("sum (m)", rotation=0, ha="right", va="center", fontsize=8)
+axes[-1].tick_params(labelsize=7)
+
+fig.autofmt_xdate()
+plt.show()
+```
+
+- **M2 (12.42 h)**, the Moon, is the biggest wave. Two highs a day, about 50 minutes later each day.
+- **K1 and O1 (23.93 h and 25.82 h)** come from the tilt of the Moon's orbit. They make the two daily tides unequal.
+- **S2 (12.00 h)**, the Sun, runs slightly faster than M2. The two fall in and out of step every 14.8 days, giving spring tides (in step) and neap tides (out of step):
+
+```{python}
+#| label: fig-spring-neap
+#| fig-cap: "M2 and S2 alone, over 30 days. Their 0.42 h difference in period produces a beat of about 14.8 days."
+# Keep only M2 and S2 (only() is defined in the constituent figure above)
+# One wide, short panel, then plot M2 + S2 added together over the full 30 days
+fig, ax = plt.subplots(figsize=(9, 2.5))
+ax.plot(test.index, harmonic_predict(only("M2", "S2"), test.index), lw=0.7)
+ax.set_ylabel("M2 + S2 (m)")
+fig.autofmt_xdate()
+plt.show()
+```
+
+## How the fit works
+
+Each reading gives one equation: water level = Z0 plus a cosine and a sine for each of the 8 constituents. The 335 training days give `{python} f"{len(train):,}"` equations for 17 unknowns, so no answer fits all of them. Least squares picks the one with the smallest total squared miss. The fitted waves for SF ([full derivation](theory.md)):
+
+```{python}
+#| label: harmonic-fit
+# Turn the fitted waves into a table, one row per constituent
+#   .T flips it so constituents are rows instead of columns
+#   speed is dropped because it is fixed by astronomy, not something we fitted
+#   Sorted biggest wave first, amplitude to the millimetre, phase to a tenth of a degree
+table = (pd.DataFrame(result["constituents"]).T
+           .drop(columns="speed")
+           .sort_values("amplitude", ascending=False)
+           .round({"amplitude": 3, "phase_deg": 1}))
+table
+```
+
+**amplitude** is in metres. **phase_deg** is the wave's position at 2000-01-01 UTC (0 = at its peak), not NOAA's Greenwich phase lag, so only amplitudes compare directly with NOAA. M2 dominates at `{python} f"{result['constituents']['M2']['amplitude']:.2f}"` m, with K1 second.
+
+### Least squares, step by step
+
+With one unknown $c$ and readings 2, 3 and 7, least squares minimises $(2-c)^2 + (3-c)^2 + (7-c)^2$, which gives $c = 4$, the average. Squaring stops misses above and below from cancelling, and weighs big misses more.
+
+The tide fit is the same with 17 unknowns. Each row is one reading, each column one wave's cosine or sine at that time:
+
+$$
+\underbrace{\begin{bmatrix}
+1 & \cos\omega_1 t_1 & \sin\omega_1 t_1 & \cdots & \cos\omega_8 t_1 & \sin\omega_8 t_1 \\
+1 & \cos\omega_1 t_2 & \sin\omega_1 t_2 & \cdots & \cos\omega_8 t_2 & \sin\omega_8 t_2 \\
+\vdots & \vdots & \vdots & & \vdots & \vdots \\
+1 & \cos\omega_1 t_n & \sin\omega_1 t_n & \cdots & \cos\omega_8 t_n & \sin\omega_8 t_n
+\end{bmatrix}}_{M \ (n \times 17)}
+\underbrace{\begin{bmatrix} Z_0 \\ a_1 \\ b_1 \\ \vdots \\ a_8 \\ b_8 \end{bmatrix}}_{x \ (17 \times 1)}
+\approx
+\underbrace{\begin{bmatrix} h_1 \\ h_2 \\ \vdots \\ h_n \end{bmatrix}}_{y \ (n \times 1)}
+$$
+
+Everything in $M$ is known (speeds from astronomy, times from the gauge), and the unknowns are in $x$. Least squares minimises $\| y - Mx \|^2$, the sum of squared misses.
+
+At the best $x$, the leftover misses $y - Mx$ contain no trace of any column. If they still contained some M2, making M2 a bit bigger would shrink the error. "No trace" means multiplying the misses by a column and summing gives zero. For all 17 columns at once:
+
+$$
+M^\mathsf{T} (y - Mx) = 0 \quad \Rightarrow \quad (M^\mathsf{T} M)\, x = M^\mathsf{T} y
+$$
+
+That is 17 equations in 17 unknowns, solvable exactly. $M^\mathsf{T} y$ measures how much the data looks like each wave. $M^\mathsf{T} M$ measures how much the waves overlap each other (a lot for close speeds like K1 and P1), and solving untangles that overlap. In the tiny example $M^\mathsf{T} y = 2 + 3 + 7 = 12$ and $M^\mathsf{T} M = 3$, so $x = 4$.
+
+`np.linalg.lstsq` solves the same system more stably. Each wave's amplitude and phase then come from its $a_k$ and $b_k$:
+
+$$
+A_k = \sqrt{a_k^2 + b_k^2}, \qquad \varphi_k = \operatorname{atan2}(b_k, a_k)
+$$
+
+Forecasting is plugging a future $t$ into $Z_0 + \sum_k A_k \cos(\omega_k t - \varphi_k)$.
+
+## Checking against NOAA's constants
+
+NOAA publishes amplitudes for this station averaged over 19 years ([station 9414290](https://tidesandcurrents.noaa.gov/harcon.html?id=9414290)). The one-year fit is off: K1 and O1 about 9% and 16% high, M2 about 5% low.
+
+```{python}
+#| label: noaa-compare
+# NOAA's official amplitudes for station 9414290, in metres
+# Copied from the station's harmonic constituents page (Linked above), averaged over 19 years
+NOAA_AMP = {"M2": 0.576, "S2": 0.137, "N2": 0.122, "K2": 0.040,
+            "K1": 0.370, "O1": 0.230, "P1": 0.114, "Q1": 0.041}
+
+# Find the middle of the training window, the "average moment" our fit represents
+mid = train.index[0] + (train.index[-1] - train.index[0]) / 2
+
+# Count the days from 1900-01-01 to that moment
+# 1900 is the reference date the standard astronomical formula below is written for
+days = (mid - pd.Timestamp("1900-01-01", tz="UTC")) / pd.Timedelta(days=1)
+
+# N is the longitude of the Moon's ascending node, the angle that tracks the 18.6-year wobble
+#   259.16 degrees is where it sat on 1900-01-01
+#   It moves backwards 0.05295392 degrees per day (360 / 0.05295392 = 6798 days = 18.6 years)
+#   % 360 wraps it back into 0 to 360, then convert to radians for np.cos()
+N = np.deg2rad((259.16 - 0.05295392 * days) % 360)
+
+# Nodal factors: how much the 18.6-year wobble stretches or shrinks each wave right now
+# A factor of 1.10 means the wave is 10% bigger than its 19-year average
+# The coefficients are the standard textbook approximations (Schureman 1958, NOAA's tide manual)
+# M2 swings by about 4%, K1 by about 12%, O1 by about 19%
+nodal = {
+    "M2": 1.0004 - 0.0373 * np.cos(N) + 0.0002 * np.cos(2 * N),
+    "K1": 1.0060 + 0.1150 * np.cos(N) - 0.0088 * np.cos(2 * N),
+    "O1": 1.0089 + 0.1871 * np.cos(N) - 0.0147 * np.cos(2 * N),
+}
+
+# Line up my one-year amplitudes next to NOAA's 19-year ones
+# If the nodal cycle explains the mismatch, the ratio column should match the nodal factor column
+compare = pd.DataFrame({
+    "mine (m)": table["amplitude"],
+    "NOAA (m)": pd.Series(NOAA_AMP),
+})
+compare["ratio"] = (compare["mine (m)"] / compare["NOAA (m)"]).round(3)
+
+# Only M2, K1 and O1 have nodal factors here, the others show up as NaN (Not a number)
+compare["nodal factor 2023"] = pd.Series(nodal).round(3)
+compare.loc[CONSTITUENTS]
+```
+
+**ratio** is this fit divided by NOAA's. **nodal factor 2023** is how much the 18.6-year nodal cycle should scale each wave in 2023 (standard formula, M2, K1 and O1 only).
+
+The ratio tracks the nodal factor, so the mismatch is the nodal cycle, not a bug. In 2023 the Moon was heading toward a major lunar standstill, which boosts the once-a-day waves and weakens M2. NOAA averages over a full cycle. A one-year fit absorbs the factor, which is fine for the next year but drifts over a decade.
+
+## Around the world
+
+The same 8-constituent fit on six more gauges, all for 2023. Non-US data is hourly from [UHSLC](https://uhslc.soest.hawaii.edu/), measured from each gauge's own zero, so the comparison uses ranges and amplitudes, not absolute levels.
+
+```{python}
+#| label: world-load
+#| code-fold: true
+from lib.signal import tidal_form_factor
+
+# Same year as San Francisco so every station is compared over the same Moon and Sun
+YEAR = ("2023-01-01", "2023-12-31")
+
+# Each station maps to a small function (lambda) that loads its data when called
+#   NOAA station IDs: 8724580 is Key West
+#   UHSLC station numbers: 824 Marseille, 124 Chittagong, 174 Cochin, 329 Hong Kong (Quarry Bay), 352 Mera
+#   San Francisco reuses df, already loaded at the top of the page
+# *YEAR unpacks the tuple into the begin and end arguments
+STATIONS = {
+    "San Francisco, USA":     lambda: df,
+    "Key West, Florida":      lambda: load_coops_tides("8724580", *YEAR),
+    "Marseille, France":      lambda: load_uhslc_hourly(824, *YEAR),
+    "Chittagong, Bangladesh": lambda: load_uhslc_hourly(124, *YEAR),
+    "Cochin, India":          lambda: load_uhslc_hourly(174, *YEAR),
+    "Hong Kong, China":       lambda: load_uhslc_hourly(329, *YEAR),
+    "Mera, Japan":            lambda: load_uhslc_hourly(352, *YEAR),
+}
+
+def fit_station(data):
+    """Run the exact same recipe as San Francisco on one station.
+
+    Returns:
+        (fit, test data, residual): the fitted waves, the hidden 30 days, and what the model missed
+    """
+    # Same split as before, learn from the first 335 days and hide the last 30
+    cut = data.index.max() - pd.Timedelta(days=30)
+    tr, te = data[data.index <= cut], data[data.index > cut]
+
+    # Same 8 constituents everywhere, so the only thing that changes is the coastline
+    fit = harmonic_fit(tr["water_level"], tr.index, constituents=CONSTITUENTS)
+    return fit, te, te["water_level"].to_numpy() - harmonic_predict(fit, te.index)
+
+
+# Load and fit every station, storing (data, fit, test, residual) under its name
+# The first run downloads each station once, after that it comes from data/cache/
+world = {}
+for name, load in STATIONS.items():
+    data = load()
+    world[name] = (data, *fit_station(data))
+```
+
+```{python}
+#| label: fig-world
+#| fig-cap: "First unseen week at each station, December 2023. Observed and predicted, relative to each gauge's mean. Note the different vertical scales."
+# One panel per station, stacked vertically, 1.6 inches of height each
+fig, axes = plt.subplots(len(world), 1, figsize=(9, 1.6 * len(world)))
+
+for ax, (name, (data, fit, te, res)) in zip(axes, world.items()):
+    # Only plot the first week of the hidden 30 days, a full month is too squished to read
+    wk = te[te.index < te.index[0] + pd.Timedelta(days=7)]
+
+    # Subtract Z0 (The station's average level) so every panel wobbles around zero
+    # Each gauge measures from its own zero point, so raw levels can't be compared directly
+    ax.plot(wk.index, wk["water_level"] - fit["Z0"], lw=0.8)
+    ax.plot(wk.index, harmonic_predict(fit, wk.index) - fit["Z0"], lw=0.8)
+    # Small fonts so seven panels fit on one figure
+    ax.set_title(name, fontsize=9, loc="left")
+    ax.tick_params(labelsize=7)
+    ax.set_ylabel("m", fontsize=8)
+
+# Shrink the gaps between panels so titles and labels don't overlap
+fig.tight_layout()
+plt.show()
+```
+
+```{python}
+#| label: world-table
+# Build one summary row per station, then turn the list of rows into a table
+rows = []
+for name, (data, fit, te, res) in world.items():
+    # Pull out just the amplitudes, e.g. {"M2": 0.55, "K1": 0.40, ...}
+    amp = {k: v["amplitude"] for k, v in fit["constituents"].items()}
+
+    # Form factor F = (K1 + O1) / (M2 + S2), and its label (Twice-daily, mixed or once-daily)
+    F, kind = tidal_form_factor(fit)
+
+    # Tidal range: the gap between the lowest and highest water of the year
+    # Uses the 0.5% and 99.5% levels instead of the true min and max
+    # so a single storm or a glitchy reading can't inflate it
+    lo, hi = data["water_level"].quantile([0.005, 0.995])
+
+    # hours missing: a full year is 365 * 24 = 8760 hours
+    # floor("h") rounds every timestamp down to its hour, so 6-minute data still counts per hour
+    # mean residual: how far off the forecast is on average (Non-zero means a constant offset)
+    rows.append({
+        "station": name,
+        "range (m)": hi - lo,
+        "M2 (m)": amp["M2"], "K1 (m)": amp["K1"], "O1 (m)": amp["O1"],
+        "form factor": F, "tide type": kind,
+        "30-day RMS (m)": np.sqrt(np.mean(res ** 2)),
+        "mean residual (m)": res.mean(),
+        "hours missing": 365 * 24 - data.index.floor("h").nunique(),
+    })
+pd.DataFrame(rows).set_index("station").round(2)
+```
+
+Heights in metres. **range** is the 0.5% to 99.5% spread. **M2, K1, O1** are amplitudes. **form factor** below 0.25 is twice-daily (semidiurnal), above 3 once-daily (diurnal), mixed in between. **30-day RMS** is the typical forecast miss. **mean residual** far from zero means the whole sea sat higher or lower than predicted. **hours missing** is out of 8,760.
+
+- **Chittagong** has the biggest tide: M2 about 1.7 m (three times SF) and a range over 5 m, because the Bay of Bengal narrows and shoals and squeezes the wave. It is also the worst forecast, about 40 cm, mostly a constant offset: in December the monsoon-driven sea sits about 0.33 m below its yearly mean. Fixing that needs the annual (Sa) and semiannual (Ssa) constituents, which a 335-day record can't resolve.
+- **Marseille** is nearly tideless (M2 about 7 cm). The Mediterranean barely connects to the Atlantic through Gibraltar and doesn't resonate with the tidal forcing. Its forecast error is bigger than its tide, because weather moves its water more than the Moon does.
+- **Hong Kong** is close to once-a-day (form factor about 1.4). On many days one high dominates.
+- **Key West, Cochin and Mera** are mixed, with K1 and O1 nearly as big as M2. Cochin is missing 22% of its hours and still fits to about 7 cm.
+
+Why basins respond so differently is in [theory.md](theory.md).
+
+## How the forecast works
+
+The wave speeds never change, so a forecast needs only each station's fitted amplitudes and phases, not recent data. Your browser evaluates the same sum of cosines. What goes stale is the fit, because the nodal cycle shifts amplitudes a few percent a year. So each station is refitted on its most recent year, with all 11 constituents (the 8 above plus the shallow-water M4, MS4 and M6):
+
+```{python}
+#| label: forecast-freshness
+# How fresh each station's fit is (info was built in the first cell at the top of the page)
+pd.DataFrame(info).set_index("station")
+```
+
+**days old** is how long before the build the newest reading was: NOAA is live, UHSLC runs about two months behind, and Chittagong's gauge stopped in May 2025. **fit RMS** is the typical miss within the fitted year, weather included.
+
+The browser evaluates the tide every minute for 7 days, then picks out highs and lows the same way `find_high_low()` does:
+
+```{ojs}
+//| code-fold: true
+//| code-summary: "Code: compute the 7-day forecast (Used by the forecaster at the top)"
+// Same reference time as lib/signal.py (2000-01-01 UTC), in milliseconds
+EPOCH = Date.UTC(2000, 0, 1)
+
+// The browser version of harmonic_predict(): Z0 plus every wave's cosine at this moment
+// Hours since the epoch, times each wave's speed (Degrees per hour), minus its phase, then to radians
+function tide(s, date) {
+  const t = (date - EPOCH) / 3.6e6
+  let h = s.z0
+  for (const w of s.waves) h += w.amp * Math.cos((w.speed * t - w.phase) * Math.PI / 180)
+  return h
+}
+
+// Convert a real moment into the station's wall-clock time, stored as if it were UTC
+// This lets the chart label the axis in the station's local time no matter where you are
+function wallClock(date, tz) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
+    timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit",
+    day: "2-digit", hour: "2-digit", minute: "2-digit"
+  }).formatToParts(date).map(x => [x.type, x.value]))
+  return new Date(Date.UTC(+p.year, p.month - 1, +p.day, +p.hour, +p.minute))
+}
+
+// Start at midnight of the chosen day in the station's own time zone
+// (The gap between wall clock and real time is the station's UTC offset)
+t0 = {
+  const midnight = Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate())
+  const offset = wallClock(new Date(midnight), site.tz) - midnight
+  return new Date(midnight - offset)
+}
+
+// Evaluate the tide every minute for 7 days (10,080 points), fine enough to time highs and lows to the minute
+curve = Array.from({length: 7 * 24 * 60}, (_, i) => {
+  const time = new Date(+t0 + i * 60000)
+  return {time, height: tide(site, time)}
+})
+
+// The browser version of find_high_low(): follow the curve and only confirm a high once
+// the water has dropped 2 cm below it (Or a low once it has risen 2 cm), so overtide wiggles are ignored
+extremes = {
+  const out = []
+  let hi = 0, lo = 0, dir = 0
+  for (let i = 1; i < curve.length; i++) {
+    if (curve[i].height > curve[hi].height) hi = i
+    if (curve[i].height < curve[lo].height) lo = i
+    if (dir >= 0 && curve[hi].height - curve[i].height > 0.02) { out.push({...curve[hi], type: "High"}); dir = -1; lo = i }
+    else if (dir <= 0 && curve[i].height - curve[lo].height > 0.02) { out.push({...curve[lo], type: "Low"}); dir = 1; hi = i }
+  }
+  return out.filter(e => e.time > t0)
+}
+```
+
+### Checking against NOAA's tide table
+
+SF highs and lows for the 7 days after the build, from this fit and from NOAA's official tide table, matched within 3 hours:
+
+```{python}
+#| label: noaa-tide-table
+# NOAA's official highs and lows for the next 7 days (Fitted by NOAA on 19 years of data)
+week_end = today + pd.Timedelta(days=7)
+official = load_coops_predictions("9414290", day(today), day(week_end - pd.Timedelta(days=1)))
+
+# Our own highs and lows over the same window, from the curve evaluated every minute
+grid = pd.date_range(today, week_end, freq="min")
+ours = find_high_low(grid, harmonic_predict(live_fits["San Francisco, USA"], grid))
+
+# Pair each NOAA high with our nearest high (And each low with our nearest low), within 3 hours
+# merge_asof needs both tables sorted by time, which they already are
+pairs = pd.concat([
+    pd.merge_asof(official[official["type"] == k].reset_index(),
+                  ours[ours["type"] == k].reset_index().rename(columns={"time": "our time", "height": "our height"}),
+                  left_on="time", right_on="our time", direction="nearest",
+                  tolerance=pd.Timedelta(hours=3))
+    for k in ("H", "L")
+]).dropna().sort_values("time")
+
+# Timing difference in minutes and height difference in centimetres (Positive means ours is later or higher)
+pairs["time diff (min)"] = (pairs["our time"] - pairs["time"]) / pd.Timedelta(minutes=1)
+pairs["height diff (cm)"] = 100 * (pairs["our height"] - pairs["height"])
+
+summary = pd.DataFrame({
+    "events matched": [len(pairs)],
+    "typical time diff (min)": [pairs["time diff (min)"].abs().median()],
+    "worst time diff (min)": [pairs["time diff (min)"].abs().max()],
+    "typical height diff (cm)": [pairs["height diff (cm)"].abs().median()],
+    "mean height diff (cm)": [pairs["height diff (cm)"].mean()],
+}).round(1)
+summary
+```
+
+Typical values are medians, differences are this fit minus NOAA. Computed at build time (`{python} day(today)`), not live.
+
+Timing agrees within about `{python} f"{summary['typical time diff (min)'][0]:.0f}"` minutes. Heights are about `{python} f"{summary['mean height diff (cm)'][0]:.0f}"` cm higher at nearly every high and low, so the waves agree and only the mean level differs: this fit's mean is the last 12 months, while NOAA's datum is the 1983 to 2001 mean, so the gap includes sea-level rise since then.
+
+## Where I was wrong
+
+- I assumed SF had two equal tides a day. It has a strong diurnal inequality from K1 and O1.
+- I expected my amplitudes to match NOAA's within a few percent and thought I had a bug. It was the 18.6-year nodal cycle.
+- I expected Marseille's tide to be small, not smaller than its weather.
+
+Open question: how much does sea-level rise shift the fitted mean year over year? The 1854 to present record should show it.
+
+## Library additions
+
+| Function | Module | What it does |
+|----------|--------|--------------|
+| `load_coops_tides()` | `lib/io.py` | Fetch NOAA CO-OPS water-level data for any US station and date range |
+| `load_uhslc_hourly()` | `lib/io.py` | Fetch hourly sea level for any UHSLC gauge worldwide |
+| `harmonic_fit()` | `lib/signal.py` | Least-squares fit of tidal constituents to a time series |
+| `harmonic_predict()` | `lib/signal.py` | Reconstruct or extrapolate from fitted constituent amplitudes and phases |
+| `tidal_form_factor()` | `lib/signal.py` | Classify a tide as semidiurnal, mixed or diurnal |
+| `find_high_low()` | `lib/signal.py` | Times and heights of each high and low tide in a predicted curve |
+| `load_coops_predictions()` | `lib/io.py` | Fetch NOAA's official high and low tide table for comparison |

@@ -1,0 +1,48 @@
+project:
+  type: website
+  output-dir: _site
+  post-render:
+    - scripts/gen_projects_json.py
+
+website:
+  title: "Earth & Life Systems"
+  description: "A living library of science projects: one concept, one technique, one reusable module at a time."
+  site-url: "https://akashem06.github.io/science_dashboard"
+  repo-url: "https://github.com/Akashem06/science_dashboard"
+  repo-actions: [issue]
+  favicon: assets/favicon.ico
+  open-graph: true
+
+  navbar:
+    left:
+      - href: index.qmd
+        text: Catalog
+      - href: about.qmd
+        text: About
+    right:
+      - icon: github
+        href: "https://github.com/Akashem06/science_dashboard"
+        aria-label: GitHub
+      - text: "akashem06.github.io"
+        href: "https://akashem06.github.io"
+
+  page-footer:
+    left: "Aryan Kashem — [akashem06.github.io](https://akashem06.github.io)"
+    right: "Built with [Quarto](https://quarto.org)"
+
+format:
+  html:
+    theme:
+      light: [cosmo, styles/tokens-light.scss, styles/custom.scss]
+      dark:  [darkly, styles/tokens-dark.scss, styles/custom.scss]
+    include-in-header: styles/fonts.html
+    toc: true
+    toc-depth: 3
+    code-tools: true
+    highlight-style: github
+    fig-align: center
+
+execute:
+  freeze: auto
+  warning: false
+  message: false

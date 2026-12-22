@@ -1,0 +1,84 @@
+---
+title: "Project Title"
+subtitle: "One-sentence hook explaining why this question matters."
+date: today
+categories: [field, technique-tag]
+---
+
+:::: {.project-meta}
+::: {.meta-item}
+[Field]{.meta-label}
+
+:::
+
+::: {.meta-item}
+[Technique]{.meta-label}
+
+:::
+
+::: {.meta-item}
+[Data]{.meta-label}
+
+:::
+
+::: {.meta-item}
+[Modules]{.meta-label}
+``
+:::
+::::
+
+## The question
+
+What did I want to know, and why? One paragraph to motivate the reader.
+
+## The science
+
+What is physically going on? Write for a smart non-specialist. No jargon without definition.
+
+### Key concepts
+
+- **Concept 1.** Brief definition.
+- **Concept 2.** Brief definition.
+
+## The data
+
+Where does it come from? What is the coverage, resolution, and format? What is messy or surprising about it?
+
+```{python}
+#| label: load-data
+#| code-fold: true
+# Data loading goes here.
+# from lib.io import load_...
+pass
+```
+
+## What I did
+
+The technique, in enough detail that someone could reproduce it.
+
+```{python}
+#| label: analysis
+# Main analysis block.
+pass
+```
+
+## What I found
+
+```{python}
+#| label: fig-main
+#| fig-cap: "Caption: what this shows and what to look at."
+# Main figure.
+pass
+```
+
+Interpretation: one paragraph.
+
+## Where I was wrong
+
+What surprised you? What did you get wrong the first time? What would you do with two more weeks?
+
+## Library additions
+
+| Function | Module | What it does |
+|----------|--------|--------------|
+| `fn_name()` | `lib/module.py` | One line. |

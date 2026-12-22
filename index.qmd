@@ -1,0 +1,100 @@
+---
+title: "Earth & Life Systems Library"
+subtitle: "42 projects across atmosphere, ocean, solid earth, space, and life. One concept, one technique, one reusable module each."
+page-layout: full
+toc: false
+include-before-body:
+  text: |
+    <div class="page-bloom" aria-hidden="true">
+      <span class="mblob" style="--wash:var(--accent); --l:6%;  --t:55%; --s:260px; --o:.28; --dur:21s; --delay:0s"></span>
+      <span class="mblob" style="--wash:var(--accent); --l:22%; --t:40%; --s:180px; --o:.18; --dur:25s; --delay:-8s"></span>
+      <span class="mblob" style="--wash:var(--accent); --l:38%; --t:65%; --s:140px; --o:.14; --dur:19s; --delay:-4s"></span>
+    </div>
+---
+
+```{python}
+#| echo: false
+#| output: asis
+import yaml
+from pathlib import Path
+from IPython.display import HTML
+
+with open("_data/catalog.yml") as f:
+    projects = yaml.safe_load(f)
+
+FIELD_META = {
+    "atmosphere": "Atmosphere and Weather",
+    "ocean":      "Ocean and Climate",
+    "earth":      "Solid Earth and Geology",
+    "space":      "Space and Planetary",
+    "life":       "Animals, Ecology and Evolution",
+    "technique":  "Technique Cross-cuts",
+}
+
+STATUS_PILL = {
+    "planned":     '<span class="status-pill planned">planned</span>',
+    "in-progress": '<span class="status-pill in-progress">in progress</span>',
+    "done":        '<span class="status-pill done">done</span>',
+}
+
+from collections import defaultdict
+by_field = defaultdict(list)
+for p in projects:
+    by_field[p["field"]].append(p)
+
+done_count = sum(1 for p in projects if p["status"] == "done")
+wip_count  = sum(1 for p in projects if p["status"] == "in-progress")
+
+html_parts = [f"""
+<div class="catalog-stats">
+  <span class="stat"><strong>{len(projects)}</strong> projects</span>
+  <span class="stat-sep">/</span>
+  <span class="stat"><strong>{done_count}</strong> done</span>
+  <span class="stat-sep">/</span>
+  <span class="stat"><strong>{wip_count}</strong> in progress</span>
+  <span class="stat-sep">/</span>
+  <span class="stat"><strong>{len(projects) - done_count - wip_count}</strong> planned</span>
+</div>
+"""]
+
+FIELD_ORDER = ["atmosphere", "ocean", "earth", "space", "life", "technique"]
+
+for field in FIELD_ORDER:
+    if field not in by_field:
+        continue
+    label = FIELD_META[field]
+    html_parts.append(f"""
+<h2 class="field-heading">{label}</h2>
+<div class="card-grid">
+""")
+    for p in by_field[field]:
+        status = p.get("status", "planned")
+        project_path = f"projects/{p['id'].lower()}-{p['slug']}/"
+        first_module = p.get("module", "").split(",")[0].strip()
+        pill = STATUS_PILL.get(status, STATUS_PILL["planned"])
+        technique_short = p['technique'].split('(')[0].strip().rstrip(',')
+
+        if status == "planned":
+            wrap_open  = '<div class="project-card planned-card">'
+            wrap_close = '</div>'
+        else:
+            wrap_open  = f'<a href="{project_path}" class="project-card-link"><div class="project-card">'
+            wrap_close = '</div></a>'
+
+        html_parts.append(f"""
+{wrap_open}
+  <div class="card-header">
+    <span class="card-module-tag">{first_module}</span>
+    {pill}
+  </div>
+  <h3 class="card-title">{p['title']}</h3>
+  <p class="card-science">{p['science']}</p>
+  <div class="card-footer">
+    <span class="card-technique">{technique_short}</span>
+  </div>
+{wrap_close}
+""")
+    html_parts.append("</div>\n")
+
+display(HTML("".join(html_parts)))
+```

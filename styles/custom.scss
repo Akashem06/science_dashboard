@@ -1,0 +1,372 @@
+/*-- scss:defaults --*/
+
+/*-- scss:rules --*/
+
+// Tokens (colours, fonts, spacing, radii) come from styles/tokens-light.scss and
+// tokens-dark.scss, synced from AKSuite/design-system. Edit them there, not here
+
+// ── Base ──────────────────────────────────────────────────────────────────────
+body {
+  font-family: var(--font-body);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 1.0625rem;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--font-display);
+  font-weight: 400;
+  color: var(--text);
+  letter-spacing: -0.015em;
+  line-height: 1.1;
+}
+
+a { color: var(--accent-text); }
+a:hover { color: var(--accent-hover); }
+
+code, .sourceCode, pre {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+// ── Grain texture ─────────────────────────────────────────────────────────────
+// SVG data-URL approach breaks Quarto's dependency scanner. Grain is loaded via
+// a separate file reference in styles/fonts.html instead, when available.
+.grain { display: none; }
+
+// ── Navbar ────────────────────────────────────────────────────────────────────
+.navbar {
+  background: color-mix(in srgb, var(--bg-elev) 92%, transparent) !important;
+  border-bottom: 1px solid var(--border);
+  backdrop-filter: blur(10px);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.navbar-brand {
+  font-family: var(--font-display);
+  font-size: 1rem;
+  letter-spacing: -0.01em;
+  text-transform: none;
+  color: var(--text) !important;
+}
+
+.navbar-nav .nav-link {
+  color: var(--text-dim) !important;
+  &:hover { color: var(--accent) !important; }
+}
+
+// ── Page header ───────────────────────────────────────────────────────────────
+.quarto-title-block {
+  position: relative;
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--border);
+  margin-bottom: var(--space-6);
+  overflow: hidden;
+}
+
+h1.title {
+  font-size: clamp(2rem, 1.4rem + 2.6vw, 3rem);
+  letter-spacing: -0.02em;
+  position: relative;
+  z-index: 1;
+}
+
+p.subtitle {
+  font-family: var(--font-body);
+  font-weight: 300;
+  color: var(--text-dim);
+  font-size: 1.05rem;
+  margin-top: 0.4rem;
+  position: relative;
+  z-index: 1;
+}
+
+// ── Watercolor blooms ─────────────────────────────────────────────────────────
+// Animated mblob — same construction as personal site
+.page-bloom {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+}
+
+html[data-bs-theme="dark"] .page-bloom {
+  mix-blend-mode: screen;
+}
+
+.mblob {
+  position: absolute;
+  left: var(--l);
+  top: var(--t);
+  width: var(--s);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--wash) 92%, transparent), transparent 62%);
+  filter: blur(8px);
+  opacity: var(--o, 0.5);
+  will-change: transform;
+  animation: mbloom var(--dur, 18s) ease-in-out var(--delay, 0s) infinite;
+}
+
+html[data-bs-theme="dark"] .mblob { opacity: 0.35; }
+
+@keyframes mbloom {
+  0%, 100% { transform: translate(-50%, -50%) scale(1)    rotate(0deg);  }
+  33%       { transform: translate(-47%, -54%) scale(1.08) rotate(5deg);  }
+  66%       { transform: translate(-54%, -48%) scale(0.94) rotate(-4deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mblob { animation: none; }
+}
+
+// ── Catalog stats bar ─────────────────────────────────────────────────────────
+.catalog-stats {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: var(--space-6);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--text-dim);
+  position: relative;
+  z-index: 1;
+
+  strong { color: var(--text); }
+}
+
+.stat-sep { color: var(--border); }
+
+// ── Field headings ────────────────────────────────────────────────────────────
+.field-heading {
+  font-family: var(--font-display);
+  font-size: clamp(1.05rem, 0.9rem + 0.4vw, 1.25rem);
+  font-weight: 400;
+  color: var(--text);
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--accent);
+  margin-top: var(--space-6);
+  margin-bottom: var(--space-3);
+  letter-spacing: -0.01em;
+}
+
+// ── Card grid ─────────────────────────────────────────────────────────────────
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(255px, 1fr));
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.project-card-link {
+  text-decoration: none;
+  color: inherit;
+  display: block;
+}
+
+.project-card {
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 175px;
+  transition: border-color 0.15s ease-out, box-shadow 0.15s ease-out,
+              transform 0.15s ease-out;
+
+  &:hover {
+    border-color: var(--accent);
+    box-shadow: var(--shadow-soft);
+    transform: translateY(-2px);
+  }
+}
+
+.planned-card {
+  opacity: 0.45;
+  cursor: default;
+
+  &:hover {
+    border-color: var(--border);
+    box-shadow: none;
+    transform: none;
+  }
+}
+
+// ── Card internals ────────────────────────────────────────────────────────────
+.card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.card-module-tag {
+  font-family: var(--font-mono);
+  font-size: 0.67rem;
+  font-weight: 500;
+  color: var(--pop-text);
+  background: var(--pop-bg);
+  padding: 0.1rem 0.5rem;
+  border-radius: 20px;
+  letter-spacing: 0.03em;
+}
+
+.card-title {
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  font-weight: 400;
+  color: var(--text);
+  margin: 0;
+  line-height: 1.3;
+}
+
+.card-science {
+  font-family: var(--font-body);
+  font-size: 0.82rem;
+  font-weight: 300;
+  color: var(--text-dim);
+  margin: 0;
+  line-height: 1.45;
+  flex: 1;
+}
+
+.card-footer {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.card-technique {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--text-dim);
+  opacity: 0.7;
+}
+
+// ── Status pills ──────────────────────────────────────────────────────────────
+.status-pill {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 0.1rem 0.45rem;
+  border-radius: 20px;
+  border: 1px solid;
+}
+
+.status-pill.planned {
+  color: var(--text-dim);
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  border-color: var(--border);
+}
+
+.status-pill.in-progress {
+  color: var(--warn);
+  background: var(--warn-fill);
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+}
+
+.status-pill.done {
+  color: var(--good);
+  background: var(--good-fill);
+  border-color: color-mix(in srgb, var(--good) 45%, transparent);
+}
+
+// ── Project write-up metadata bar ─────────────────────────────────────────────
+.project-meta {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-3);
+  margin: var(--space-3) 0 var(--space-6);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+
+  p { margin: 0; }
+
+  .meta-item {
+    font-family: var(--font-body);
+    font-size: 0.95rem;
+    line-height: 1.35;
+    color: var(--text);
+  }
+
+  .meta-label {
+    display: block;
+    margin-bottom: 4px;
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+  }
+
+  code {
+    font-size: 0.82rem;
+    background: none;
+    padding: 0;
+    color: var(--accent-text);
+  }
+
+  @media (max-width: 640px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+// ── Tables ────────────────────────────────────────────────────────────────────
+table {
+  font-family: var(--font-body);
+  font-size: 0.9rem;
+  border-color: var(--border);
+}
+
+thead {
+  background: var(--bg-elev);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+// ── TOC ───────────────────────────────────────────────────────────────────────
+#TOC {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  border-left: 1px solid var(--border);
+
+  a { color: var(--text-dim); &:hover { color: var(--accent); } }
+}
+
+// ── Footer ────────────────────────────────────────────────────────────────────
+.nav-footer {
+  border-top: 1px solid var(--border);
+  background: var(--bg-elev);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-dim);
+}
+
+// ── Callouts ──────────────────────────────────────────────────────────────────
+.callout {
+  border-radius: var(--radius-md);
+  border-left-color: var(--accent) !important;
+  background: var(--bg-elev);
+}
+
+// ── Responsive ───────────────────────────────────────────────────────────────
+@media (max-width: 600px) {
+  .card-grid { grid-template-columns: 1fr; }
+  .catalog-stats { flex-wrap: wrap; }
+}

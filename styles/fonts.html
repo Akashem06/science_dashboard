@@ -1,0 +1,12 @@
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Gloock&family=Spectral:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400&family=Spline+Sans+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+<!-- Watercolor bleed filter — same as personal site. Defined once; every page can url(#bleed). -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <filter id="bleed">
+    <feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="3" result="n" />
+    <feDisplacementMap in="SourceGraphic" in2="n" scale="42" />
+  </filter>
+</svg>
+
